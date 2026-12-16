@@ -1,0 +1,32 @@
+# Cloudflare Tunnel for the Network VM (outbound only, no published ports).
+# TUNNEL_TOKEN comes from .env, written by Ansible from the vault
+# (homelab-management: inventory/host_vars/network/vault.yml).
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:2000 run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN missing in .env}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - edge
+
+networks:
+  # Shared with services the tunnel exposes (e.g. NetBird). They join it as
+  # an external network, so nothing needs a published port.
+  edge:
+    name: edge
