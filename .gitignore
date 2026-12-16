@@ -1,0 +1,7 @@
+# secrets (written by Ansible from vault)
+.env
+.env.*
+
+# logs
+*.log
+.DS_Store
