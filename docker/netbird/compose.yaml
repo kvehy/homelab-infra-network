@@ -1,0 +1,70 @@
+# NetBird control plane: management, signal, sign-in (embedded Dex) and dashboard.
+# The relay and STUN run on the VPS (homelab-infra-vps, docker/relay).
+# Data: /mnt/space-shared/netbird/data. Secrets: .env, written by Ansible.
+services:
+  netbird-server:
+    image: netbirdio/netbird-server:0.85.2
+    container_name: netbird-server
+    restart: unless-stopped
+    command: ["--config", "/etc/netbird/config.yaml"]
+    environment:
+      # Also signs the credentials for the external relay
+      NB_AUTH_SECRET: ${NB_AUTH_SECRET:?missing in .env}
+      NB_STORE_ENCRYPTION_KEY: ${NB_STORE_ENCRYPTION_KEY:?missing in .env}
+      NB_IDP_SESSION_COOKIE_ENCRYPTION_KEY: ${NB_IDP_SESSION_COOKIE_ENCRYPTION_KEY:?missing in .env}
+    volumes:
+      - ./config:/etc/netbird:ro
+      - type: bind
+        source: /mnt/space-shared/netbird/data
+        target: /var/lib/netbird
+        bind:
+          create_host_path: false
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges=true
+    mem_limit: 768m
+    pids_limit: 300
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9000"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - proxy
+
+  netbird-dashboard:
+    image: netbirdio/dashboard:v2.103.1
+    container_name: netbird-dashboard
+    restart: unless-stopped
+    environment:
+      NETBIRD_MGMT_API_ENDPOINT: https://gw.fantasyfusion.cz
+      NETBIRD_MGMT_GRPC_API_ENDPOINT: https://gw.fantasyfusion.cz
+      AUTH_AUTHORITY: https://gw.fantasyfusion.cz/oauth2
+      AUTH_AUDIENCE: netbird-dashboard
+      AUTH_CLIENT_ID: netbird-dashboard
+      AUTH_CLIENT_SECRET: ""
+      USE_AUTH0: "false"
+      AUTH_SUPPORTED_SCOPES: openid profile email groups
+      AUTH_REDIRECT_URI: /nb-auth
+      AUTH_SILENT_REDIRECT_URI: /nb-silent-auth
+      LETSENCRYPT_DOMAIN: none
+    # The image starts as root, writes its settings into the web root and then
+    # drops to the nginx user, so it cannot be read-only
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges=true
+    mem_limit: 128m
+    pids_limit: 100
+    networks:
+      - proxy
+
+networks:
+  # Created by docker/traefik
+  proxy:
+    external: true
