@@ -1,0 +1,41 @@
+# NetBird server. Contains no secrets: authSecret, store.encryptionKey and
+# auth.sessionCookieEncryptionKey come from environment variables (.env).
+# After a change: sudo docker compose restart netbird-server
+server:
+  # Plain HTTP inside the Docker network, Traefik terminates TLS
+  listenAddress: ":80"
+  exposedAddress: "https://gw.fantasyfusion.cz:443"
+  metricsPort: 9090
+  healthcheckAddress: ":9000"
+  logLevel: "info"
+  logFile: "console"
+  dataDir: "/var/lib/netbird"
+  disableAnonymousMetrics: true
+
+  # External relay and STUN on the VPS; this turns the local ones off.
+  # The relay secret falls back to authSecret (NB_AUTH_SECRET).
+  relays:
+    addresses:
+      - "rels://edge.fantasyfusion.cz:443"
+    credentialsTTL: "24h"
+  stuns:
+    - uri: "stun:edge.fantasyfusion.cz:3478"
+      proto: "udp"
+
+  auth:
+    issuer: "https://gw.fantasyfusion.cz/oauth2"
+    signKeyRefreshEnabled: true
+    dashboardRedirectURIs:
+      - "https://gw.fantasyfusion.cz/nb-auth"
+      - "https://gw.fantasyfusion.cz/nb-silent-auth"
+    cliRedirectURIs:
+      - "http://localhost:53000/"
+
+  reverseProxy:
+    trustedHTTPProxies:
+      - "172.30.0.10/32"   # Traefik
+    trustedPeers:
+      - "172.30.0.10/32"
+
+  store:
+    engine: "sqlite"

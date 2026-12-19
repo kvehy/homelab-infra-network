@@ -1,0 +1,65 @@
+# Reverse proxy of the Network VM. Reached from the LAN directly and from the
+# internet only through the VPS (TLS passthrough over WireGuard), so TLS of
+# gw.fantasyfusion.cz ends here. Routes live in ./dynamic.
+services:
+  traefik:
+    image: traefik:v3.8.3
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --ping=true
+      - --log.level=INFO
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.format=json
+      - --providers.file.directory=/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      # Real client addresses arrive in the PROXY protocol, accepted only from the VPS
+      - --entrypoints.websecure.proxyprotocol.trustedips=192.168.2.2/32
+      # NetBird keeps gRPC streams open for days
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=0
+      - --entrypoints.websecure.transport.respondingtimeouts.writetimeout=0
+      - --entrypoints.websecure.transport.respondingtimeouts.idletimeout=0
+      # TLS-ALPN-01 works through the passthrough, no open port 80 needed
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json
+    ports:
+      # Sources are limited by the DOCKER-USER allowlist (Ansible, docker_allow_from)
+      - "0.0.0.0:443:443/tcp"
+    volumes:
+      - ./dynamic:/dynamic:ro
+      - type: bind
+        source: /mnt/space-shared/traefik/certs
+        target: /certs
+        bind:
+          # Fail instead of writing to the system disk when the data disk is missing
+          create_host_path: false
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges=true
+    mem_limit: 256m
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      proxy:
+        ipv4_address: 172.30.0.10
+
+networks:
+  # Services behind Traefik join this network. The address is fixed because
+  # NetBird trusts client IP headers only from Traefik.
+  proxy:
+    name: proxy
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

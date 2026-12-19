@@ -1,0 +1,52 @@
+# gw.fantasyfusion.cz. Only what NetBird clients need is public. The dashboard
+# and the API answer 403 to every address outside the LAN.
+http:
+  middlewares:
+    admin-only:
+      ipAllowList:
+        sourceRange:
+          - 192.168.28.0/22   # current LAN, narrow after the VLAN migration
+
+  routers:
+    netbird-private-api:
+      rule: "Host(`gw.fantasyfusion.cz`) && (PathPrefix(`/api`) || PathPrefix(`/ws-proxy/`))"
+      entryPoints: [websecure]
+      priority: 200
+      middlewares: [admin-only]
+      service: netbird-server
+      tls: { certResolver: letsencrypt }
+    # Public: client login, updates and connection setup
+    netbird-grpc:
+      rule: "Host(`gw.fantasyfusion.cz`) && (PathPrefix(`/signalexchange.SignalExchange/`) || PathPrefix(`/management.ManagementService/`))"
+      entryPoints: [websecure]
+      priority: 100
+      service: netbird-server-h2c
+      tls: { certResolver: letsencrypt }
+    # Public: sign-in page of the embedded identity provider
+    netbird-oauth2:
+      rule: "Host(`gw.fantasyfusion.cz`) && PathPrefix(`/oauth2`)"
+      entryPoints: [websecure]
+      priority: 100
+      service: netbird-server
+      tls: { certResolver: letsencrypt }
+    netbird-dashboard:
+      rule: "Host(`gw.fantasyfusion.cz`)"
+      entryPoints: [websecure]
+      priority: 50
+      middlewares: [admin-only]
+      service: netbird-dashboard
+      tls: { certResolver: letsencrypt }
+
+  services:
+    netbird-server:
+      loadBalancer:
+        servers:
+          - url: "http://netbird-server:80"
+    netbird-server-h2c:
+      loadBalancer:
+        servers:
+          - url: "h2c://netbird-server:80"
+    netbird-dashboard:
+      loadBalancer:
+        servers:
+          - url: "http://netbird-dashboard:80"
